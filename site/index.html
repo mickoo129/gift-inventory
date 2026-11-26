@@ -231,6 +231,22 @@ button.stat:active{transform:scale(.98)}
 .btn.sm{font-size:14px}
 .qrbox{width:min(260px,70vw);margin:0 auto;background:#fff;border:1px solid var(--line);border-radius:14px;padding:8px}
 .qrbox svg{display:block;width:100%;height:auto}
+
+/* v5 */
+#layer2 .scrim.top{z-index:58;align-items:center;padding:16px}
+.sheet.ask{max-width:440px;border-radius:18px;max-height:80vh}
+.sheet.ask .sf{border-radius:0 0 18px 18px}
+.qrow.static b{font-variant-numeric:tabular-nums;font-size:16px}
+.explain{font-size:12.5px;color:var(--muted);margin:-4px 2px 8px;line-height:1.6}
+.explain b{color:var(--ink);font-weight:600}
+@media(min-width:1100px){
+  main,.hwrap,nav.tabs .in{max-width:1120px}
+  .rows.g2{display:grid;grid-template-columns:1fr 1fr}
+  .rows.g2 > *{border-top:0!important;border-bottom:1px solid var(--line)}
+  .rows.g2 > *:nth-child(odd){border-right:1px solid var(--line)}
+  .rows.g2 > *:last-child,.rows.g2 > *:nth-last-child(2):nth-child(odd){border-bottom:0}
+  .toolbar .search{max-width:520px}
+}
 </style>
 </head>
 <body>
@@ -242,6 +258,7 @@ button.stat:active{transform:scale(.98)}
 <main id="main"></main>
 <nav class="tabs"><div class="in" id="tabs"></div></nav>
 <div id="layer"></div>
+<div id="layer2"></div>
 
 <script>
 /* 示範模式用嘅虛構資料（真資料由 Excel 匯入，唔會寫喺程式碼入面） */
@@ -524,7 +541,7 @@ const S = {
   data:{ years:[], products:[], people:[], orders:[], events:[] },
   loaded:false, syncedAt:null,
   tab: store.get('gift-tab') || 'overview',
-  filter:'all', q:'', evFilter:'all', evQ:'', status:'ok', open:new Set(), stack:[], cur:null
+  filter:'all', q:'', evFilter:'all', evQ:'', status:'ok', open:new Set(), stack:[], cur:null, dirty:false, unlock:new Set()
 };
 
 function connect(){
@@ -629,7 +646,10 @@ function render(){
   setSync(S.status);
   let h = '';
   const newest = S.data.years.length ? S.data.years[S.data.years.length-1] : S.year;
-  if (S.loaded && S.year < newest) h += `<div class="banner old">你而家睇緊 <b>${esc(S.year)} 年</b>嘅舊記錄。今年嘅喺右上角揀返 ${esc(newest)} 年。</div>`;
+  S.ro = S.loaded && S.year < newest && !S.unlock.has(S.year);
+  if (S.loaded && S.year < newest) h += S.ro
+    ? `<div class="banner old">你而家睇緊 <b>${esc(S.year)} 年</b>嘅舊記錄，<b>只可以睇，唔可以改</b>。今年嘅喺右上角揀返 ${esc(newest)} 年。<br><button class="btn sm" data-act="unlock" style="margin-top:8px">我要改 ${esc(S.year)} 年嘅記錄</button></div>`
+    : `<div class="banner old">你而家睇緊 <b>${esc(S.year)} 年</b>嘅舊記錄，<b>已經開咗可以改</b>，小心唔好改錯。<br><button class="btn sm" data-act="lock" style="margin-top:8px">改完，鎖返</button></div>`;
   if (S.api.demo) h += `<div class="banner"><b>示範模式</b>：而家見到嘅係<b>虛構嘅示範資料</b>（陳太、李生…），唔係你嘅 Excel。去「設定」連接 Google Sheet，再「由 Excel 匯入」，就會見到你自己嘅資料。<br><button class="btn sm" data-tab="settings" style="margin-top:8px">去設定連接</button></div>`;
   if (!S.loaded){
     h += S.status === 'err'
@@ -663,12 +683,13 @@ function viewOverview(C){
     <button class="card stat" data-act="stat" data-k="pending"><div class="n">${pendQty}</div><div class="l">件未攞 ›</div></button>
     <button class="card stat ${neg?'warn':''}" data-act="stat" data-k="avail"><div class="n">${availQty}</div><div class="l">${neg?`可再分 · ${neg} 款超額 ›`:'件可以再分 ›'}</div></button>
   </div>
-  <div class="actions">
+  ${S.ro ? '' : `<div class="actions">
     <button class="btn sm grow" data-act="event" data-type="sale">＋ 記賣出</button>
     <button class="btn sm grow" data-act="event" data-type="gift">＋ 記額外送出</button>
-  </div>
+  </div>`}
   <h2>產品 <span class="h2n">撳入去睇邊個未攞</span></h2>
-  <div class="card rows">`;
+  <div class="explain"><b>可再分</b>：仲未分畀任何人，可以再送或者賣　·　<b>手上</b>：仲喺你度嘅貨（包括已訂但未攞）</div>
+  <div class="card rows g2">`;
   C.products.forEach(pr => {
     const p = C.P[pr.code], T = Math.max(p.total, p.committed + p.gift + p.sale, 1);
     const w = x => (100 * Math.max(0, x) / T).toFixed(2) + '%';
@@ -698,9 +719,9 @@ function personRow(p, C){
       <div class="rmain"><div class="rname">${esc(p.name)}</div>
         <div class="rsub">${sub}</div>
         ${p.remark ? `<div class="rnote">📝 ${esc(p.remark)}</div>` : ''}</div>
-      ${p.pend > 0 ? '' : '<span class="chev">›</span>'}
+      ${p.pend > 0 && !S.ro ? '' : '<span class="chev">›</span>'}
     </button>
-    ${p.pend > 0 ? `<button class="quick" data-act="pick-all" data-name="${esc(p.name)}" title="全部攞晒">✓ 攞晒</button>` : ''}
+    ${p.pend > 0 && !S.ro ? `<button class="quick" data-act="pick-all" data-name="${esc(p.name)}" title="全部攞晒">✓ 攞晒</button>` : ''}
   </div>`;
 }
 
@@ -710,13 +731,13 @@ function viewPeople(C){
   const cnt = { all:found.length, none:0, part:0, done:0, empty:0 };
   found.forEach(p => cnt[p.st]++);
   const F = [['all','全部'],['none','未攞'],['part','攞咗部分'],['done','攞晒'],['empty','冇訂']];
-  let h = `<div class="toolbar"><input class="search" id="q" placeholder="搵客人或備註…" value="${esc(S.q)}"><button class="btn primary" data-act="person-new">＋ 新客人</button></div>
+  let h = `<div class="toolbar"><input class="search" id="q" placeholder="搵客人或備註…" value="${esc(S.q)}">${S.ro ? '' : '<button class="btn primary" data-act="person-new">＋ 新客人</button>'}</div>
   <div class="chips">${F.filter(([k]) => k==='all' || cnt[k]).map(([k,l]) => `<button class="chip ${S.filter===k?'on':''}" data-filter="${k}">${l}<span class="c">${cnt[k]}</span></button>`).join('')}</div>`;
   const groups = S.filter === 'all' ? ['part','none','done','empty'] : [S.filter];
   let any = false;
   groups.forEach(g => {
     const list = found.filter(p => p.st === g); if (!list.length) return; any = true;
-    h += `<h2>${STATUS[g]}（${list.length}）</h2><div class="card rows">${list.map(p => personRow(p, C)).join('')}</div>`;
+    h += `<h2>${STATUS[g]}（${list.length}）</h2><div class="card rows g2">${list.map(p => personRow(p, C)).join('')}</div>`;
   });
   if (!any) h += `<div class="card empty-state">冇符合嘅客人</div>`;
   return h;
@@ -770,6 +791,7 @@ function viewSettings(C){
     <div class="mini" style="margin-bottom:10px">喺呢度出一個 QR code，用手機相機一掃就自動連接好，唔使再貼網址同打密碼。</div>
     <button class="btn primary" data-act="share-conn">顯示 QR code</button>
   </div>`}
+  ${!S.api.demo && !S.data.years.length ? `<div class="banner" style="margin-top:12px"><b>下一步：</b>Google Sheet 而家係空嘅，揀返你個記數 Excel 匯入資料。<br><button class="btn primary sm" data-act="excel" style="margin-top:8px">由 Excel 匯入</button></div>` : ''}
   <h2>${esc(S.year)} 年產品</h2>
   <div class="card">`;
   if (!C.products.length) h += `<div class="setrow mini">仲未有產品</div>`;
@@ -795,12 +817,42 @@ function viewSettings(C){
 /* ============ 彈出表單 ============ */
 let sheetState = null;
 function openSheet(title, body, foot){
+  S.dirty = false;
   const back = S.stack && S.stack.length ? `<button class="x back" data-act="back" aria-label="返回">‹</button>` : '';
   $('#layer').innerHTML = `<div class="scrim" data-close="1"><div class="sheet" role="dialog" aria-label="${esc(title)}">
     <div class="sh">${back}<h3>${esc(title)}</h3><button class="x" data-close="1" aria-label="關閉">×</button></div>
     <div class="sb">${body}</div><div class="sf">${foot}</div></div></div>`;
 }
-function closeSheet(){ $('#layer').innerHTML = ''; sheetState = null; S.stack = []; S.cur = null; }
+function closeSheet(){ $('#layer').innerHTML = ''; sheetState = null; S.stack = []; S.cur = null; S.dirty = false; }
+/* 疊喺上面嘅確認框，唔會清走下面填緊嘅表單 */
+function askConfirm(title, html, okLabel, cancelLabel){
+  return new Promise(res => {
+    const L = $('#layer2');
+    L.innerHTML = `<div class="scrim top"><div class="sheet ask" role="alertdialog" aria-label="${esc(title)}">
+      <div class="sh"><h3>${esc(title)}</h3></div><div class="sb">${html}</div>
+      <div class="sf"><button class="btn ghost" id="askNo">${esc(cancelLabel || '返去改')}</button><button class="btn primary grow" id="askYes">${esc(okLabel)}</button></div></div></div>`;
+    const done = v => { L.innerHTML = ''; res(v); };
+    $('#askYes').onclick = () => done(true);
+    $('#askNo').onclick = () => done(false);
+    L.querySelector('.scrim').onclick = e => { if (e.target === e.currentTarget) done(false); };
+  });
+}
+/* 客人詳情嘅備註：未撳儲存就離開，自動幫手儲存 */
+async function flushNote(){
+  const n = $('#pvNote'); if (!n || n.readOnly) return true;
+  const v = n.value.trim();
+  if (v === (n.dataset.orig || '')) return true;
+  const ok = await commit([{ op:'update', table:'people', where:{ year:S.year, name:n.dataset.name }, set:{ remark:v } }], '已自動儲存備註');
+  if (ok) n.dataset.orig = v;
+  return ok;
+}
+/* 離開表單之前：自動儲存備註；填咗嘢未儲存就問一句 */
+async function canLeave(){
+  if (!await flushNote()) return false;
+  if (S.dirty && !await askConfirm('未儲存', '你填咗嘅資料仲未儲存。確定唔要？', '唔要，關閉', '返去繼續填')) return false;
+  S.dirty = false;
+  return true;
+}
 /* 儲存完：如果係由詳情頁入嚟，就返去詳情頁 */
 function doneSheet(){
   if (S.stack.length){ S.cur = S.stack.pop(); sheetState = null; S.cur(); }
@@ -808,7 +860,7 @@ function doneSheet(){
 }
 
 function stepper(key, val){
-  return `<div class="step ${val>0?'has':''}" data-step="${esc(key)}"><button type="button" data-d="-1" aria-label="減">−</button><input inputmode="numeric" value="${val}" aria-label="數量"><button type="button" data-d="1" aria-label="加">＋</button></div>`;
+  return `<div class="step ${val>0?'has':''}" data-step="${esc(key)}"><button type="button" data-d="-1" aria-label="減">−</button><input inputmode="numeric" pattern="[0-9]*" value="${val}" aria-label="數量"><button type="button" data-d="1" aria-label="加">＋</button></div>`;
 }
 function readSteps(root){
   const out = {};
@@ -834,6 +886,8 @@ async function pickAll(name){
   const batch = uid(), now = new Date().toISOString(), date = today();
   const rows = p.codes.filter(c => (p.ord[c]||0) > (p.pick[c]||0)).map(c => ({ id:uid(), batch, year:S.year, type:'pickup', person:name, code:c, qty:(p.ord[c]||0)-(p.pick[c]||0), date, remark:'', createdAt:now }));
   const total = rows.reduce((s,r)=>s+r.qty,0);
+  const list = rows.map(r => `<div class="qrow static"><div class="lbl"><div class="t"><span class="fcode">${esc(r.code)}</span>${esc((C.P[r.code]||{}).name || r.code)}</div></div><b>${r.qty}</b></div>`).join('');
+  if (!await askConfirm(`${name} 全部攞晒？`, `<div class="sub">今日（${fmtDate(date)}）會記低攞咗以下 ${total} 件：</div>${list}`, '確認攞晒', '取消')) return;
   const ok = await commit([{ op:'insert', table:'events', rows }], `已記低 ${name} 攞晒 ${total} 件`, [
     ['加備註', () => openRecord(batch, true)],
     ['復原', () => commit([{ op:'delete', table:'events', where:{ year:S.year, batch } }], '已復原')]
@@ -853,7 +907,7 @@ async function openPickup(name, fresh){
   const row = (r, v) => `<div class="qrow" data-code="${esc(r.code)}"><div class="lbl"><div class="t"><span class="fcode">${esc(r.code)}</span>${esc(r.name)}</div><div class="s" data-info></div></div>${stepper(r.code, v)}</div>`;
   const body = `
     <div class="field"><label>日期</label><input class="inp" type="date" id="pDate" value="${today()}"></div>
-    ${mine.length ? `<div class="sub">預設係佢未攞嘅數，今次攞幾多就改做幾多</div>${mine.map(r=>row(r, r.rem)).join('')}` : `<div class="sub">佢訂嘅已經攞晒。如果佢加單，喺下面揀產品，多出嘅數會自動加入訂單。</div>`}
+    ${mine.length ? `<div class="sub" style="display:flex;align-items:center;gap:8px;justify-content:space-between"><span>今次攞咗乜，就加幾多</span><button class="btn sm" type="button" data-act="fill-rem">填返全部未攞嘅數</button></div>${mine.map(r=>row(r, 0)).join('')}` : `<div class="sub">佢訂嘅已經攞晒。如果佢加單，喺下面揀產品，多出嘅數會自動加入訂單。</div>`}
     <div id="others" class="${mine.length?'hidden':''}">${mine.length?'<div class="sub" style="margin-top:12px">其他產品（加單）</div>':''}${others.map(r=>row(r,0)).join('')}</div>
     ${mine.length && others.length ? `<button class="more" data-act="show-others">＋ 加單／其他產品</button>` : ''}
     <div class="field" style="margin-top:12px"><label>備註（可以留空）</label><input class="inp" id="pRemark" placeholder="例如：佢老公代攞"></div>
@@ -877,6 +931,14 @@ function updatePickupNote(){
 async function savePickup(){
   const st = sheetState, v = readSteps($('#layer')); const date = $('#pDate').value, remark = $('#pRemark').value.trim();
   if (!Object.keys(v).length) return toast('未揀任何數量', true);
+  const overs = st.rows.filter(r => (v[r.code]||0) - r.rem > 0);
+  if (overs.length){
+    const bad = overs.filter(r => (v[r.code]||0) - r.rem > r.avail);
+    const lines = overs.map(r => { const add = (v[r.code]||0) - r.rem; return `<div class="qrow static"><div class="lbl"><div class="t"><span class="fcode">${esc(r.code)}</span>${esc(r.name)}</div><div class="s ${add > r.avail ? 'bad' : ''}">${r.rem ? `未攞 ${r.rem} 件，今次攞 ${v[r.code]} 件` : '原本冇訂'}　·　仲可以再分 ${r.avail} 件</div></div><b class="${add > r.avail ? 'owe-t' : ''}">加 ${add}</b></div>`; }).join('');
+    if (!await askConfirm(bad.length ? '數量超出咗' : '會自動加單',
+      `${bad.length ? '<div class="note" style="margin:0 0 8px">⚠️ 有啲貨唔夠分。如果係打錯數字，撳「返去改」。</div>' : ''}<div class="sub">以下會加入 ${esc(st.name)} 嘅訂單：</div>${lines}`,
+      bad.length ? '冇打錯，照樣儲存' : '確認加單')) return;
+  }
   // 儲存前再對一次，睇吓有冇人喺第二部機記咗
   if (!S.api.demo){
     if (!await withLatest('檢查緊…')) return;
@@ -934,6 +996,9 @@ async function savePerson(){
   }
   const rows = Object.entries(v).map(([code, qty]) => ({ year:y, person:name, code, qty }));
   if (rows.length) ops.push({ op:'insert', table:'orders', rows });
+  const C = compute(), old = st.name ? (C.persons.find(x => x.name === st.name) || { ord:{} }).ord : {};
+  const bad = Object.entries(v).filter(([c, q]) => C.P[c] && q - (old[c]||0) > C.P[c].avail);
+  if (bad.length && !await askConfirm('數量超出咗', `<div class="note" style="margin:0 0 8px">⚠️ 以下嘅貨唔夠分。如果係打錯數字，撳「返去改」。</div>${bad.map(([c, q]) => `<div class="qrow static"><div class="lbl"><div class="t"><span class="fcode">${esc(c)}</span>${esc(C.P[c].name)}</div><div class="s bad">原本 ${old[c]||0} 件，仲可以加 ${Math.max(0, C.P[c].avail)} 件</div></div><b class="owe-t">${q}</b></div>`).join('')}`, '冇打錯，照樣儲存')) return;
   if (await commit(ops, '已儲存')) doneSheet();
 }
 function confirmSheet(title, msg, okLabel, fn){
@@ -966,6 +1031,10 @@ async function saveEvent(){
   const st = sheetState, v = readSteps($('#layer'));
   const person = $('#evWho').value.trim(), date = $('#evDate').value, remark = $('#evRemark').value.trim();
   if (!Object.keys(v).length) return toast('未揀任何數量', true);
+  const C = compute();
+  const bad = Object.entries(v).filter(([c, q]) => q > (C.P[c] ? C.P[c].avail : 0));
+  if (bad.length && !await askConfirm('數量超出咗', `<div class="note" style="margin:0 0 8px">⚠️ 以下嘅貨唔夠分，儲存之後會變成「超額」。如果係打錯數字，撳「返去改」。</div>${bad.map(([c, q]) => `<div class="qrow static"><div class="lbl"><div class="t"><span class="fcode">${esc(c)}</span>${esc((C.P[c]||{}).name||c)}</div><div class="s bad">得 ${C.P[c] ? C.P[c].avail : 0} 件可以再分</div></div><b class="owe-t">${q}</b></div>`).join('')}`, '冇打錯，照樣儲存')) return;
+  if (!person && !await askConfirm(st.type==='sale' ? '未寫買家' : '未寫送咗畀邊個', `冇寫名嘅話，記錄度會顯示「（冇寫名）」，之後對數唔知係邊個。`, '照樣儲存', '返去寫名')) return;
   const batch = uid(), now = new Date().toISOString();
   const rows = Object.entries(v).map(([code, qty]) => ({ id:uid(), batch, year:S.year, type:st.type, person, code, qty, date, remark, createdAt:now }));
   if (await commit([{ op:'insert', table:'events', rows }], st.type==='sale' ? '已記低賣出' : '已記低送出')) doneSheet();
@@ -1056,13 +1125,14 @@ function openPersonView(name){
   const body = `
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px"><span class="badge ${p.st}">${STATUS[p.st]}${p.pend?` · 欠 ${p.pend} 件`:''}</span>${p.last ? `<span class="mini">最後領取 ${fmtDate(p.last)}</span>` : ''}</div>
     <div class="field"><label>📝 備註（唔使攞貨都寫得，例如貨放咗喺邊、佢幾時嚟）</label>
-      <textarea class="inp" id="pvNote" placeholder="例如：佢嘅福字曆放咗喺二號倉；下星期三先嚟攞">${esc(p.remark||'')}</textarea>
-      <div style="display:flex;justify-content:flex-end;margin-top:6px"><button class="btn sm" data-act="note-save" data-name="${esc(p.name)}">儲存備註</button></div></div>
+      <textarea class="inp" id="pvNote" data-name="${esc(p.name)}" data-orig="${esc(p.remark||'')}" ${S.ro ? 'readonly' : ''} placeholder="例如：佢嘅福字曆放咗喺二號倉；下星期三先嚟攞">${esc(p.remark||'')}</textarea>
+      ${S.ro ? '' : `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><span class="mini">關閉嘅時候會自動儲存</span><button class="btn sm" data-act="note-save" data-name="${esc(p.name)}">儲存備註</button></div>`}</div>
     ${owe.length ? `<h2>未攞</h2><div class="card rows">${owe.map(c => { const o = p.ord[c]||0, k = p.pick[c]||0; return `<div class="row static"><div class="rmain"><div class="rname">${nm(c)}</div>${k?`<div class="rsub">訂 ${o} · 已攞 ${k}</div>`:''}</div><b class="owe-t">${o-k}</b></div>`; }).join('')}</div>` : ''}
     ${recs.length ? `<h2>記錄（撳入去改備註、日期或件數）</h2><div class="card rows">${recs.map(b => `<button class="row" data-act="rec-edit" data-batch="${esc(b.batch)}">
         <div class="rmain"><div class="rname"><span class="tag ${b.type}">${TYPE[b.type]}</span> ${b.date ? fmtDate(b.date) : '冇日期'}</div>
         <div class="rsub">${b.items.map(e => `${nm(e.code)} ${num(e.qty)}`).join('、')}</div>
         ${b.remark ? `<div class="rnote">📝 ${esc(b.remark)}</div>` : ''}</div><span class="chev">›</span></button>`).join('')}</div>` : '<div class="mini" style="margin-top:8px">仲未有領取記錄</div>'}`;
+  if (S.ro) return openSheet(p.name, body, `<button class="btn primary grow" data-close="1">關閉</button>`);
   openSheet(p.name, body, `${p.pend > 0 ? `<button class="btn sm" data-act="pickup" data-name="${esc(p.name)}">部分領取</button>` : `<button class="btn sm" data-act="pickup" data-name="${esc(p.name)}">加單即攞</button>`}
     <button class="btn sm" data-act="person-edit" data-name="${esc(p.name)}">改訂單</button>
     ${p.pend > 0 ? `<button class="btn primary sm grow" data-act="pick-all" data-name="${esc(p.name)}">全部攞晒</button>` : '<button class="btn primary sm grow" data-close="1">關閉</button>'}`);
@@ -1155,13 +1225,16 @@ function busy(on, label){
 document.addEventListener('click', async ev => {
   const t = ev.target.closest('[data-tab],[data-filter],[data-evfilter],[data-act],[data-close],[data-d],#evType button');
   if (!t) return;
-  if (t.dataset.close){ if (t === ev.target || t.classList.contains('x') || t.classList.contains('btn')) closeSheet(); return; }
+  if (t.dataset.close){
+    if (t === ev.target || t.classList.contains('x') || t.classList.contains('btn')){ if (await canLeave()) closeSheet(); }
+    return;
+  }
   if (t.dataset.tab){ S.tab = t.dataset.tab; store.set('gift-tab', S.tab); render(); scrollTo(0,0); return; }
   if (t.dataset.filter){ S.filter = t.dataset.filter; render(); return; }
   if (t.dataset.evfilter){ S.evFilter = t.dataset.evfilter; render(); return; }
   if (t.dataset.d){
     const inp = t.parentElement.querySelector('input'); inp.value = Math.max(0, Math.floor(num(inp.value)) + Number(t.dataset.d));
-    t.parentElement.classList.toggle('has', num(inp.value) > 0); updatePickupNote(); updateEventNote(); return;
+    t.parentElement.classList.toggle('has', num(inp.value) > 0); S.dirty = true; updatePickupNote(); updateEventNote(); return;
   }
   if (t.closest('#evType')){
     sheetState.type = t.dataset.t;
@@ -1170,13 +1243,22 @@ document.addEventListener('click', async ev => {
     $('#whoLbl').textContent = t.dataset.t==='sale' ? '賣咗畀邊個' : '送咗畀邊個'; return;
   }
   const a = t.dataset.act, D = { ...t.dataset };
-  if (a === 'back'){ if (S.stack.length){ S.cur = S.stack.pop(); sheetState = null; S.cur(); } return; }
+  if (a === 'unlock'){ S.unlock.add(S.year); render(); toast(`${S.year} 年而家可以改`); return; }
+  if (a === 'lock'){ S.unlock.delete(S.year); render(); return; }
+  const WRITE = ['pick-all','pickup','person-edit','person-new','event','rec-edit','prod-edit','prod-new','note-save','pickup-save','person-save','event-save','prod-save','ev-del','person-del','prod-del'];
+  if (S.ro && WRITE.includes(a)) return toast(`${S.year} 年嘅舊記錄只可以睇。要改嘅話，撳頂部「我要改 ${S.year} 年嘅記錄」`, true);
+  if (a === 'back'){ if (S.stack.length && await canLeave()){ S.cur = S.stack.pop(); sheetState = null; S.cur(); } return; }
+  if (a === 'fill-rem'){
+    (sheetState && sheetState.rows || []).forEach(r => { if (!r.rem) return; const st = $(`#layer [data-step="${CSS.escape(r.code)}"]`); if (!st) return; st.querySelector('input').value = r.rem; st.classList.add('has'); });
+    S.dirty = true; updatePickupNote(); return;
+  }
   const OPEN = {
     'person-view': () => openPersonView(D.name), 'prod-view': () => openProductView(D.code), 'stat': () => openStat(D.k),
     'rec-edit': () => openRecord(D.batch), 'pickup': () => openPickup(D.name), 'person-edit': () => openPerson(D.name),
     'prod-edit': () => openProduct(D.code), 'event': () => openEvent(D.type)
   };
   if (OPEN[a]){
+    if (t.closest('#layer') && !await flushNote()) return;
     if (t.closest('#layer') && S.cur) S.stack.push(S.cur); else S.stack = [];
     S.cur = OPEN[a]; S.cur(); return;
   }
@@ -1184,7 +1266,7 @@ document.addEventListener('click', async ev => {
   if (a === 'copy-conn'){ const ok = await copyText(connectLink()); toast(ok ? '已複製連結，傳去手機再撳開就得' : '複製唔到', !ok); return; }
   if (a === 'note-save'){
     const remark = $('#pvNote').value.trim();
-    if (await commit([{ op:'update', table:'people', where:{ year:S.year, name:D.name }, set:{ remark } }], '已儲存備註') && S.cur) S.cur();
+    if (await commit([{ op:'update', table:'people', where:{ year:S.year, name:D.name }, set:{ remark } }], '已儲存備註')){ const n = $('#pvNote'); if (n) n.dataset.orig = remark; if (S.cur) S.cur(); }
     return;
   }
   if (a==='refresh') refresh();
@@ -1228,7 +1310,11 @@ document.addEventListener('click', async ev => {
     const url = $('#cUrl').value.trim(), passcode = $('#cPass').value;
     if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) return toast('網址應該係 https://script.google.com/… 開頭', true);
     const api = remoteApi(url, passcode); busy(true, '連接緊…');
-    try { await api.load(S.year); store.set('gift-conn', { url, passcode }); S.api = api; S.loaded = false; toast('連接成功'); await refresh(); }
+    try {
+      await api.load(S.year); store.set('gift-conn', { url, passcode }); S.api = api; S.loaded = false; await refresh();
+      if (!S.data.years.length){ S.tab = 'overview'; store.set('gift-tab', S.tab); render(); scrollTo(0,0); toast('連接成功 ✓ 下一步：由 Excel 匯入你嘅資料'); }
+      else toast('連接成功 ✓');
+    }
     catch(e){ toast(e.message, true); }
     finally { busy(false); }
   }
@@ -1238,9 +1324,20 @@ document.addEventListener('click', async ev => {
 document.addEventListener('input', ev => {
   if (ev.target.id === 'q'){ S.q = ev.target.value; const pos = ev.target.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(pos,pos); }
   else if (ev.target.id === 'evq'){ S.evQ = ev.target.value; const pos = ev.target.selectionStart; render(); const q = $('#evq'); q.focus(); q.setSelectionRange(pos,pos); }
-  else if (ev.target.closest('[data-step]')){ ev.target.closest('[data-step]').classList.toggle('has', num(ev.target.value) > 0); updatePickupNote(); updateEventNote(); }
+  else if (ev.target.closest('[data-step]')){
+    const el = ev.target, clean = el.value.replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, '');
+    if (clean !== el.value) el.value = clean;
+    el.closest('[data-step]').classList.toggle('has', num(el.value) > 0); S.dirty = true; updatePickupNote(); updateEventNote();
+  }
+  else if (ev.target.closest('#layer') && ev.target.id !== 'pvNote' && ev.target.type !== 'checkbox') S.dirty = true;
 });
-document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && $('#layer').innerHTML) closeSheet(); });
+document.addEventListener('focusout', ev => { const el = ev.target; if (el.closest && el.closest('[data-step]') && el.value === '') el.value = '0'; });
+document.addEventListener('change', ev => { if (ev.target.closest && ev.target.closest('#layer') && ev.target.type === 'date') S.dirty = true; });
+document.addEventListener('keydown', async ev => {
+  if (ev.key !== 'Escape') return;
+  if ($('#layer2').innerHTML){ const no = $('#askNo'); if (no) no.click(); return; }
+  if ($('#layer').innerHTML && await canLeave()) closeSheet();
+});
 $('#yearSel').addEventListener('change', ev => { S.year = ev.target.value; store.set('gift-year', S.year); S.open.clear(); refresh(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#layer').innerHTML && !$('#busyEl') && !S.api.demo) refresh(); });
 
