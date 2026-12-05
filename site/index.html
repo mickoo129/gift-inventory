@@ -584,9 +584,20 @@ function setSync(s){
 }
 
 /* ============ 計數 ============ */
+function codeCmp(a, b){
+  // 按編號自然排序：C01a < C04a < C07 < C10 < R01a（數字當數字比較）
+  const x = String(a || '').toUpperCase().match(/\d+|\D+/g) || [], y = String(b || '').toUpperCase().match(/\d+|\D+/g) || [];
+  for (let i = 0; i < Math.min(x.length, y.length); i++){
+    const p = x[i], q = y[i], pn = /^\d/.test(p), qn = /^\d/.test(q);
+    if (pn && qn){ const d = Number(p) - Number(q); if (d) return d; }
+    else if (p !== q) return p < q ? -1 : 1;
+  }
+  return x.length - y.length;
+}
+
 function compute(){
   const d = S.data;
-  const products = [...d.products].sort((a,b)=>num(a.sort)-num(b.sort));
+  const products = [...d.products].sort((a,b)=>codeCmp(a.code, b.code) || num(a.sort)-num(b.sort));
   const people = [...d.people].sort((a,b)=>num(a.sort)-num(b.sort));
   const ord = {}, pick = {}, lastPick = {}, extras = {};
   d.orders.forEach(o => { (ord[o.person] ||= {})[o.code] = (ord[o.person][o.code]||0) + num(o.qty); });

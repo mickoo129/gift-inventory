@@ -193,7 +193,7 @@ function buildSummary_(year) {
   const n = function (x) { const v = Number(x); return isFinite(v) ? v : 0; };
   const bySort = function (a, b) { return n(a.sort) - n(b.sort); };
   const inYear = function (r) { return r.year === year; };
-  const prods = readTable_('products').filter(inYear).sort(bySort);
+  const prods = readTable_('products').filter(inYear).sort(function (a, b) { return codeCmp_(a.code, b.code) || bySort(a, b); });
   const people = readTable_('people').filter(inYear).sort(bySort);
   const orders = readTable_('orders').filter(inYear);
   const events = readTable_('events').filter(inYear);
@@ -258,6 +258,17 @@ function buildSummary_(year) {
   sh.getRange(3, 1, 1, rows[0].length).setFontWeight('bold');
   sh.setFrozenRows(1);
   sh.setFrozenColumns(1);
+}
+
+function codeCmp_(a, b) {
+  // 按編號自然排序：C01a < C04a < C07 < C10 < R01a（數字當數字比較）
+  var x = String(a || '').toUpperCase().match(/\d+|\D+/g) || [], y = String(b || '').toUpperCase().match(/\d+|\D+/g) || [];
+  for (var i = 0; i < Math.min(x.length, y.length); i++){
+    var p = x[i], q = y[i], pn = /^\d/.test(p), qn = /^\d/.test(q);
+    if (pn && qn){ var d = Number(p) - Number(q); if (d) return d; }
+    else if (p !== q) return p < q ? -1 : 1;
+  }
+  return x.length - y.length;
 }
 
 function json_(obj) {
