@@ -133,6 +133,7 @@ h2:first-child{margin-top:4px}
 .tag.gift{background:var(--gold-soft);color:#86601c}
 .tag.sale{background:#e4ecf6;color:#2c5c8f}
 .tag.restock{background:#e3f1ee;color:#1f6b5c}
+.tag.return{background:#f3e6f5;color:#7a3c86}
 .ev .body{flex:1;min-width:0}
 .ev .who{font-weight:600}
 .ev .meta{font-size:12.5px;color:var(--muted)}
@@ -295,6 +296,10 @@ const store = {
   del(k){ try { localStorage.removeItem(k); } catch(e){} }
 };
 const TYPE = { pickup:'領取', gift:'送出', sale:'賣出', restock:'入貨' };
+/* 退回：客人攞咗之後唔要，記做數量係負數嘅領取 */
+const isReturn = b => b.type === 'pickup' && b.items.length > 0 && b.items.every(e => num(e.qty) < 0);
+const typeLabel = b => isReturn(b) ? '退回' : (TYPE[b.type] || b.type);
+const typeClass = b => isReturn(b) ? 'return' : b.type;
 const COLS = {
   products:['year','code','name','total','sort'],
   people:['year','name','remark','sort'],
@@ -606,7 +611,7 @@ function compute(){
   d.events.forEach(e => {
     if (e.type === 'pickup'){
       (pick[e.person] ||= {})[e.code] = (pick[e.person][e.code]||0) + num(e.qty);
-      if (!lastPick[e.person] || e.date > lastPick[e.person]) lastPick[e.person] = e.date;
+      if (num(e.qty) > 0 && (!lastPick[e.person] || e.date > lastPick[e.person])) lastPick[e.person] = e.date;
     } else if (e.person && (e.type === 'gift' || e.type === 'sale')){
       const x = (extras[e.person] ||= { gift:{}, sale:{} });
       x[e.type][e.code] = (x[e.type][e.code]||0) + num(e.qty);
@@ -781,9 +786,9 @@ function viewLog(C){
   h += `<div class="list">`;
   list.forEach(b => {
     if (b.date !== lastDay){ h += `<div class="dayhead">${b.date ? fmtDate(b.date) : '未填日期'}</div>`; lastDay = b.date; }
-    const cls = b.type==='pickup' ? 'done' : '';
-    const items = b.items.map(e => `<span class="it ${cls}">${esc((C.P[e.code]||{}).name || e.code)} <span class="q">×${num(e.qty)}</span></span>`).join('');
-    h += `<div class="card ev" data-act="rec-edit" data-batch="${esc(b.batch)}" role="button" tabindex="0"><span class="tag ${b.type}">${TYPE[b.type]||b.type}</span>
+    const cls = b.type==='pickup' && !isReturn(b) ? 'done' : '';
+    const items = b.items.map(e => `<span class="it ${cls}">${esc((C.P[e.code]||{}).name || e.code)} <span class="q">×${Math.abs(num(e.qty))}</span></span>`).join('');
+    h += `<div class="card ev" data-act="rec-edit" data-batch="${esc(b.batch)}" role="button" tabindex="0"><span class="tag ${typeClass(b)}">${typeLabel(b)}</span>
       <div class="body"><div class="who">${b.type==='restock' ? '向 ' : ''}${esc(b.person || '（冇寫名）')}</div><div class="items">${items}</div>${b.remark?`<div class="rnote">📝 ${esc(b.remark)}</div>`:''}</div>
       <span class="pen" aria-hidden="true">✎</span></div>`;
   });
@@ -1012,7 +1017,15 @@ async function savePerson(){
   }
   const rows = Object.entries(v).map(([code, qty]) => ({ year:y, person:name, code, qty }));
   if (rows.length) ops.push({ op:'insert', table:'orders', rows });
-  const C = compute(), old = st.name ? (C.persons.find(x => x.name === st.name) || { ord:{} }).ord : {};
+  const C = compute(), cur = st.name ? C.persons.find(x => x.name === st.name) : null, old = cur ? cur.ord : {};
+  // 訂單改到少過佢已經攞咗嘅數：即係客人退返貨，要記低退回，件貨先會返去「可再分」
+  const backs = cur ? Object.keys(cur.pick).filter(c => (cur.pick[c]||0) > (v[c]||0)).map(c => ({ code:c, n:(cur.pick[c]||0) - (v[c]||0), picked:cur.pick[c], to:v[c]||0 })) : [];
+  if (backs.length){
+    const ok = await askConfirm('記低退回？', `<div class="sub">${esc(st.name)} 已經攞咗以下嘅貨。改咗訂單之後，多出嘅會當佢退返畀你，返去「可再分」，可以再分畀其他人：</div>${backs.map(r => `<div class="qrow static"><div class="lbl"><div class="t"><span class="fcode">${esc(r.code)}</span>${esc((C.P[r.code]||{}).name || r.code)}</div><div class="s">已攞 ${r.picked} 件 → 訂單改做 ${r.to} 件</div></div><b>退 ${r.n}</b></div>`).join('')}<div class="mini" style="margin-top:8px">記錄頁會多一條「退回」，日期係今日。</div>`, '確認，記低退回', '返去改');
+    if (!ok) return;
+    const batch = uid(), now = new Date().toISOString();
+    ops.push({ op:'insert', table:'events', rows: backs.map(r => ({ id:uid(), batch, year:y, type:'pickup', person:name, code:r.code, qty:-r.n, date:today(), remark:'退回（改訂單）', createdAt:now })) });
+  }
   const bad = Object.entries(v).filter(([c, q]) => C.P[c] && q - (old[c]||0) > C.P[c].avail);
   if (bad.length && !await askConfirm('數量超出咗', `<div class="note" style="margin:0 0 8px">⚠️ 以下嘅貨唔夠分。如果係打錯數字，撳「返去改」。</div>${bad.map(([c, q]) => `<div class="qrow static"><div class="lbl"><div class="t"><span class="fcode">${esc(c)}</span>${esc(C.P[c].name)}</div><div class="s bad">原本 ${old[c]||0} 件，仲可以加 ${Math.max(0, C.P[c].avail)} 件</div></div><b class="owe-t">${q}</b></div>`).join('')}`, '冇打錯，照樣儲存')) return;
   if (await commit(ops, '已儲存')) doneSheet();
@@ -1117,24 +1130,25 @@ function openRecord(batchId, focusRemark){
   const b = batches().find(x => x.batch === batchId); if (!b) return toast('搵唔到呢條記錄，可能已經刪除咗', true);
   const C = compute();
   const body = `
-    <div class="field"><span class="tag ${b.type}" style="font-size:13px;font-weight:700;border-radius:8px;padding:3px 9px">${TYPE[b.type]}</span></div>
+    <div class="field"><span class="tag ${typeClass(b)}" style="font-size:13px;font-weight:700;border-radius:8px;padding:3px 9px">${typeLabel(b)}</span></div>
     ${b.type==='restock' ? `<div class="field"><label>向邊個入貨</label><input class="inp" id="rWho" value="${esc(b.person)}"></div>`
       : b.type==='pickup' ? `<div class="field"><label>客人</label><div style="font-weight:700;font-size:17px">${esc(b.person)}</div><input type="hidden" id="rWho" value="${esc(b.person)}"></div>`
       : `<div class="field"><label>${b.type==='sale' ? '賣咗畀邊個' : '送咗畀邊個'}</label><input class="inp" id="rWho" value="${esc(b.person)}"></div>`}
     <div class="field"><label>日期</label><input class="inp" type="date" id="rDate" value="${esc(b.date)}"></div>
     <div class="field"><label>備註</label><textarea class="inp" id="rRemark" placeholder="例如：佢老公代攞；仲欠一本日記簿">${esc(b.remark)}</textarea></div>
     <div class="sub">件數（改做 0 就會刪走嗰件）</div>
-    ${b.items.map(e => `<div class="qrow"><div class="lbl"><div class="t"><span class="fcode">${esc(e.code)}</span>${esc((C.P[e.code]||{}).name || e.code)}</div></div>${stepper(e.id, num(e.qty))}</div>`).join('')}
+    ${b.items.map(e => `<div class="qrow"><div class="lbl"><div class="t"><span class="fcode">${esc(e.code)}</span>${esc((C.P[e.code]||{}).name || e.code)}</div></div>${stepper(e.id, Math.abs(num(e.qty)))}</div>`).join('')}
     <div style="margin-top:16px"><button class="btn danger sm" data-act="ev-del" data-batch="${esc(b.batch)}">刪除成條記錄</button></div>`;
   openSheet('修改記錄', body, `<button class="btn ghost" data-close="1">取消</button><button class="btn primary grow" id="recSave">儲存</button>`);
   sheetState = { kind:'record', batch:b.batch };
+  const sign = isReturn(b) ? -1 : 1;
   if (focusRemark) setTimeout(() => { const r = $('#rRemark'); r && r.focus(); }, 50);
   $('#recSave').onclick = async () => {
     const v = readSteps($('#layer')), date = $('#rDate').value, remark = $('#rRemark').value.trim(), who = $('#rWho').value.trim();
     const where = { year:S.year, batch:b.batch };
     const ops = [{ op:'update', table:'events', where, set: b.type==='pickup' ? { date, remark } : { date, remark, person:who } }];
     b.items.forEach(e => {
-      const q = v[e.id] || 0;
+      const q = (v[e.id] || 0) * sign;
       if (q === num(e.qty)) return;
       ops.push(q ? { op:'update', table:'events', where:{ year:S.year, id:e.id }, set:{ qty:q } } : { op:'delete', table:'events', where:{ year:S.year, id:e.id } });
     });
@@ -1177,10 +1191,11 @@ function openPersonView(name){
     <div class="field"><label>📝 備註（唔使攞貨都寫得，例如貨放咗喺邊、佢幾時嚟）</label>
       <textarea class="inp" id="pvNote" data-name="${esc(p.name)}" data-orig="${esc(p.remark||'')}" ${S.ro ? 'readonly' : ''} placeholder="例如：佢嘅福字曆放咗喺二號倉；下星期三先嚟攞">${esc(p.remark||'')}</textarea>
       ${S.ro ? '' : `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><span class="mini">關閉嘅時候會自動儲存</span><button class="btn sm" data-act="note-save" data-name="${esc(p.name)}">儲存備註</button></div>`}</div>
+    ${(() => { const over = p.codes.filter(c => (p.pick[c]||0) > (p.ord[c]||0)); return over.length && !S.ro ? `<div class="note" style="margin:0 0 10px">⚠️ 佢攞咗嘅多過訂單：${over.map(c => `${nm(c)}（訂 ${p.ord[c]||0}，攞咗 ${p.pick[c]}）`).join('、')}。如果佢退返多出嘅貨，撳「改訂單」再撳「儲存」，就可以記低退回，件貨會返去「可再分」。</div>` : ''; })()}
     ${owe.length ? `<h2>未攞</h2><div class="card rows">${owe.map(c => { const o = p.ord[c]||0, k = p.pick[c]||0; return `<div class="row static"><div class="rmain"><div class="rname">${nm(c)}</div>${k?`<div class="rsub">訂 ${o} · 已攞 ${k}</div>`:''}</div><b class="owe-t">${o-k}</b></div>`; }).join('')}</div>` : ''}
     ${recs.length ? `<h2>記錄（撳入去改備註、日期或件數）</h2><div class="card rows">${recs.map(b => `<button class="row" data-act="rec-edit" data-batch="${esc(b.batch)}">
-        <div class="rmain"><div class="rname"><span class="tag ${b.type}">${TYPE[b.type]}</span> ${b.date ? fmtDate(b.date) : '冇日期'}</div>
-        <div class="rsub">${b.items.map(e => `${nm(e.code)} ${num(e.qty)}`).join('、')}</div>
+        <div class="rmain"><div class="rname"><span class="tag ${typeClass(b)}">${typeLabel(b)}</span> ${b.date ? fmtDate(b.date) : '冇日期'}</div>
+        <div class="rsub">${b.items.map(e => `${nm(e.code)} ${Math.abs(num(e.qty))}`).join('、')}</div>
         ${b.remark ? `<div class="rnote">📝 ${esc(b.remark)}</div>` : ''}</div><span class="chev">›</span></button>`).join('')}</div>` : '<div class="mini" style="margin-top:8px">仲未有領取記錄</div>'}`;
   if (S.ro) return openSheet(p.name, body, `<button class="btn primary grow" data-close="1">關閉</button>`);
   openSheet(p.name, body, `${p.pend > 0 ? `<button class="btn sm" data-act="pickup" data-name="${esc(p.name)}">部分領取</button>` : `<button class="btn sm" data-act="pickup" data-name="${esc(p.name)}">加單即攞</button>`}
@@ -1344,7 +1359,7 @@ document.addEventListener('click', async ev => {
   else if (a==='ev-del'){
     const b = batches().find(x => x.batch === t.dataset.batch); if (!b) return;
     const C = compute();
-    confirmSheet('刪除記錄', `確定刪除呢條${TYPE[b.type]}記錄？<div class="note">${esc(b.person||'')}：${esc(b.items.map(e=>`${(C.P[e.code]||{}).name||e.code} ×${e.qty}`).join('、'))}</div>`, '刪除', async () => {
+    confirmSheet('刪除記錄', `確定刪除呢條${typeLabel(b)}記錄？<div class="note">${esc(b.person||'')}：${esc(b.items.map(e=>`${(C.P[e.code]||{}).name||e.code} ×${Math.abs(num(e.qty))}`).join('、'))}</div>`, '刪除', async () => {
       if (await commit([{ op:'delete', table:'events', where:{ year:S.year, batch:b.batch } }], '已刪除記錄')) closeSheet();
     });
   }

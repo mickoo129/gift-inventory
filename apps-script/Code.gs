@@ -209,7 +209,7 @@ function buildSummary_(year) {
   events.forEach(function (e) {
     if (e.type === 'pickup') {
       (pick[e.person] = pick[e.person] || {})[e.code] = ((pick[e.person] || {})[e.code] || 0) + n(e.qty);
-      if (!last[e.person] || e.date > last[e.person]) last[e.person] = e.date;
+      if (n(e.qty) > 0 && (!last[e.person] || e.date > last[e.person])) last[e.person] = e.date;  // 退回（負數）唔計
     } else if (P[e.code] && (e.type === 'gift' || e.type === 'sale')) P[e.code][e.type] += n(e.qty);
     else if (P[e.code] && e.type === 'restock') { P[e.code].total += n(e.qty); P[e.code].restock += n(e.qty); }
   });
