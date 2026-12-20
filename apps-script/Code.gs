@@ -204,14 +204,13 @@ function buildSummary_(year) {
   if (!sh) sh = ss.insertSheet(name);
 
   const ord = {}, pick = {}, last = {}, P = {};
-  prods.forEach(function (p) { P[p.code] = { total: n(p.total), restock: 0, ordered: 0, picked: 0, pending: 0, committed: 0, gift: 0, sale: 0 }; });
+  prods.forEach(function (p) { P[p.code] = { total: n(p.total), ordered: 0, picked: 0, pending: 0, committed: 0, gift: 0, sale: 0 }; });
   orders.forEach(function (o) { (ord[o.person] = ord[o.person] || {})[o.code] = ((ord[o.person] || {})[o.code] || 0) + n(o.qty); });
   events.forEach(function (e) {
     if (e.type === 'pickup') {
       (pick[e.person] = pick[e.person] || {})[e.code] = ((pick[e.person] || {})[e.code] || 0) + n(e.qty);
       if (n(e.qty) > 0 && (!last[e.person] || e.date > last[e.person])) last[e.person] = e.date;  // 退回（負數）唔計
     } else if (P[e.code] && (e.type === 'gift' || e.type === 'sale')) P[e.code][e.type] += n(e.qty);
-    else if (P[e.code] && e.type === 'restock') { P[e.code].total += n(e.qty); P[e.code].restock += n(e.qty); }
   });
   const names = {};
   Object.keys(ord).concat(Object.keys(pick)).forEach(function (k) { names[k] = true; });
@@ -227,7 +226,6 @@ function buildSummary_(year) {
   rows.push(['名', '狀態', '最後領取', '備註'].concat(prods.map(function (p) { return p.code + ' ' + p.name; })));
   const line = function (label, f) { rows.push([label, '', '', ''].concat(prods.map(function (p) { return String(f(P[p.code])); }))); };
   line('總數', function (s) { return s.total; });
-  line('其中入貨', function (s) { return s.restock; });
   line('可再分', function (s) { return s.total - s.committed - s.gift - s.sale; });
   line('未攞', function (s) { return s.pending; });
   line('已攞', function (s) { return s.picked; });
@@ -256,8 +254,8 @@ function buildSummary_(year) {
   range.setNumberFormat('@');
   range.setValues(rows);
   sh.getRange(1, 1, 1, rows[0].length).setFontWeight('bold').setWrap(true).setVerticalAlignment('top');
-  sh.getRange(2, 1, 7, rows[0].length).setBackground('#f6ead3');
-  sh.getRange(4, 1, 1, rows[0].length).setFontWeight('bold');
+  sh.getRange(2, 1, 6, rows[0].length).setBackground('#f6ead3');
+  sh.getRange(3, 1, 1, rows[0].length).setFontWeight('bold');
   sh.setFrozenRows(1);
   sh.setFrozenColumns(1);
 }

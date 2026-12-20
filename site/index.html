@@ -51,8 +51,7 @@ h2:first-child{margin-top:4px}
 .stat .n{font-size:26px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
 .stat .l{font-size:12.5px;color:var(--muted)}
 .stat.warn .n{color:var(--red)}
-.actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 4px}
-.actions .btn.grow{min-width:96px;white-space:nowrap}
+.actions{display:flex;gap:8px;margin:12px 0 4px}
 .btn{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:10px 14px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px}
 .btn.primary{background:var(--red);border-color:var(--red);color:#fff}
 .btn.gold{background:var(--gold);border-color:var(--gold);color:#fff}
@@ -132,7 +131,6 @@ h2:first-child{margin-top:4px}
 .tag.pickup{background:var(--green-soft);color:var(--green)}
 .tag.gift{background:var(--gold-soft);color:#86601c}
 .tag.sale{background:#e4ecf6;color:#2c5c8f}
-.tag.restock{background:#e3f1ee;color:#1f6b5c}
 .tag.return{background:#f3e6f5;color:#7a3c86}
 .ev .body{flex:1;min-width:0}
 .ev .who{font-weight:600}
@@ -295,7 +293,7 @@ const store = {
   set(k,v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} },
   del(k){ try { localStorage.removeItem(k); } catch(e){} }
 };
-const TYPE = { pickup:'領取', gift:'送出', sale:'賣出', restock:'入貨' };
+const TYPE = { pickup:'領取', gift:'送出', sale:'賣出' };
 /* 退回：客人攞咗之後唔要，記做數量係負數嘅領取 */
 const isReturn = b => b.type === 'pickup' && b.items.length > 0 && b.items.every(e => num(e.qty) < 0);
 const typeLabel = b => isReturn(b) ? '退回' : (TYPE[b.type] || b.type);
@@ -520,7 +518,7 @@ function openImport(list){
       <div class="s">${Y.products.length} 款產品 · ${Y.people.length} 位客 · ${Y.orders.reduce((s,o)=>s+o.qty,0)} 件預留${sales ? ` · 賣出 ${sales} 件` : ''}</div>
       <div class="s">${Y.isPast ? '舊年：有日期當嗰日攞晒，冇日期當攞晒（日期留空）' : (picks ? '有填日期嘅當已經攞晒，其他當未攞' : '最新一年：當全部未攞')}</div>
       ${Y.hiddenNames.length ? `<div class="s">收埋咗嘅行唔會匯入：${esc(Y.hiddenNames.join('、'))}</div>` : ''}
-      ${has && !demo ? `<div class="s bad">剔咗就會刪除呢年網頁入面嘅全部資料（包括喺網頁記低嘅領取、賣出、送出、入貨），再用 Excel 覆蓋</div>` : ''}</div>
+      ${has && !demo ? `<div class="s bad">剔咗就會刪除呢年網頁入面嘅全部資料（包括喺網頁記低嘅領取、賣出、送出），再用 Excel 覆蓋</div>` : ''}</div>
       <input type="checkbox" data-imp="${i}" ${has && !demo ? '' : 'checked'} style="width:22px;height:22px;flex:none;margin-top:3px"></label>`;
   }).join('') + `<div class="note">Excel 入面收埋咗嘅欄同行（即係嗰年冇份）會跳過。數字寫成文字（例如「3*」）會當 0，並喺備註寫低。</div>`;
   openSheet('由 Excel 匯入', body, `<button class="btn ghost" data-close="1">取消</button><button class="btn primary grow" id="impBtn">匯入</button>`);
@@ -537,7 +535,7 @@ function openImport(list){
         refresh();
       }
     };
-    if (over.length && !demo) confirmSheet('覆蓋舊資料', `會先刪除 <b>${esc(over.join('、'))} 年</b>網頁入面嘅全部資料，包括喺網頁記低嘅領取、賣出、送出同入貨記錄，再用 Excel 嘅資料取代。刪咗冇得復原。`, '確定覆蓋', run);
+    if (over.length && !demo) confirmSheet('覆蓋舊資料', `會先刪除 <b>${esc(over.join('、'))} 年</b>網頁入面嘅全部資料，包括喺網頁記低嘅領取、賣出同送出記錄，再用 Excel 嘅資料取代。刪咗冇得復原。`, '確定覆蓋', run);
     else run();
   };
 }
@@ -612,15 +610,13 @@ function compute(){
     if (e.type === 'pickup'){
       (pick[e.person] ||= {})[e.code] = (pick[e.person][e.code]||0) + num(e.qty);
       if (num(e.qty) > 0 && (!lastPick[e.person] || e.date > lastPick[e.person])) lastPick[e.person] = e.date;
-    } else if (e.person && (e.type === 'gift' || e.type === 'sale')){
+    } else if (e.person){
       const x = (extras[e.person] ||= { gift:{}, sale:{} });
       x[e.type][e.code] = (x[e.type][e.code]||0) + num(e.qty);
     }
   });
   const P = {};
-  // total = 原本數量（產品表）＋ 所有入貨記錄
-  products.forEach(p => P[p.code] = { ...p, base:num(p.total), restock:0, total:num(p.total), ordered:0, picked:0, pending:0, committed:0, gift:0, sale:0 });
-  d.events.forEach(e => { if (P[e.code] && e.type === 'restock'){ P[e.code].restock += num(e.qty); P[e.code].total += num(e.qty); } });
+  products.forEach(p => P[p.code] = { ...p, total:num(p.total), ordered:0, picked:0, pending:0, committed:0, gift:0, sale:0 });
   const names = new Set([...Object.keys(ord), ...Object.keys(pick)]);
   names.forEach(n => {
     const codes = new Set([...Object.keys(ord[n]||{}), ...Object.keys(pick[n]||{})]);
@@ -706,7 +702,6 @@ function viewOverview(C){
   ${S.ro ? '' : `<div class="actions">
     <button class="btn sm grow" data-act="event" data-type="sale">＋ 記賣出</button>
     <button class="btn sm grow" data-act="event" data-type="gift">＋ 記額外送出</button>
-    <button class="btn sm grow" data-act="restock">＋ 記入貨</button>
   </div>`}
   <h2>產品 <span class="h2n">撳入去睇邊個未攞</span></h2>
   <div class="explain"><b>可再分</b>：仲未分畀任何人，可以再送或者賣　·　<b>手上</b>：仲喺你度嘅貨（包括已訂但未攞）</div>
@@ -775,13 +770,13 @@ function batches(){
 }
 
 function viewLog(C){
-  const F = [['all','全部'],['pickup','領取'],['sale','賣出'],['gift','送出'],['restock','入貨']];
+  const F = [['all','全部'],['pickup','領取'],['sale','賣出'],['gift','送出']];
   const q = S.evQ.trim().toLowerCase();
   const found = batches().filter(b => !q || (b.person||'').toLowerCase().includes(q) || (b.remark||'').toLowerCase().includes(q));
   const list = found.filter(b => S.evFilter==='all' || b.type===S.evFilter);
   let h = `<div class="toolbar"><input class="search" id="evq" placeholder="搵人名或備註…" value="${esc(S.evQ)}"></div>
   <div class="chips">${F.map(([k,l]) => `<button class="chip ${S.evFilter===k?'on':''}" data-evfilter="${k}">${l}<span class="c">${k==='all'?found.length:found.filter(b=>b.type===k).length}</span></button>`).join('')}</div>`;
-  if (!list.length) return h + `<div class="card empty-state">${S.data.events.length ? '冇符合嘅記錄' : '仲未有任何領取、賣出、送出或入貨記錄'}</div>`;
+  if (!list.length) return h + `<div class="card empty-state">${S.data.events.length ? '冇符合嘅記錄' : '仲未有任何領取、賣出或送出記錄'}</div>`;
   let lastDay = null;
   h += `<div class="list">`;
   list.forEach(b => {
@@ -789,7 +784,7 @@ function viewLog(C){
     const cls = b.type==='pickup' && !isReturn(b) ? 'done' : '';
     const items = b.items.map(e => `<span class="it ${cls}">${esc((C.P[e.code]||{}).name || e.code)} <span class="q">×${Math.abs(num(e.qty))}</span></span>`).join('');
     h += `<div class="card ev" data-act="rec-edit" data-batch="${esc(b.batch)}" role="button" tabindex="0"><span class="tag ${typeClass(b)}">${typeLabel(b)}</span>
-      <div class="body"><div class="who">${b.type==='restock' ? '向 ' : ''}${esc(b.person || '（冇寫名）')}</div><div class="items">${items}</div>${b.remark?`<div class="rnote">📝 ${esc(b.remark)}</div>`:''}</div>
+      <div class="body"><div class="who">${esc(b.person || '（冇寫名）')}</div><div class="items">${items}</div>${b.remark?`<div class="rnote">📝 ${esc(b.remark)}</div>`:''}</div>
       <span class="pen" aria-hidden="true">✎</span></div>`;
   });
   return h + `</div>`;
@@ -818,7 +813,7 @@ function viewSettings(C){
   if (!C.products.length) h += `<div class="setrow mini">仲未有產品</div>`;
   C.products.forEach(pr => {
     const p = C.P[pr.code];
-    h += `<div class="setrow"><span class="code">${esc(p.code)}</span><div class="grow"><div style="font-weight:600">${esc(p.name)}</div><div class="mini">總數 ${p.total}${p.restock ? `（原本 ${p.base} ＋ 入貨 ${p.restock}）` : ''} · 已訂 ${p.ordered}</div></div><button class="btn sm" data-act="prod-edit" data-code="${esc(p.code)}">修改</button></div>`;
+    h += `<div class="setrow"><span class="code">${esc(p.code)}</span><div class="grow"><div style="font-weight:600">${esc(p.name)}</div><div class="mini">總數 ${p.total} · 已訂 ${p.ordered}</div></div><button class="btn sm" data-act="prod-edit" data-code="${esc(p.code)}">修改</button></div>`;
   });
   h += `</div><div class="actions"><button class="btn grow" data-act="prod-new">＋ 加產品</button></div>
   <h2>年份</h2>
@@ -985,7 +980,7 @@ async function savePickup(){
 /* 新客人 / 改訂單 */
 function openPerson(name){
   const C = compute(); const p = name ? C.persons.find(x => x.name === name) : null;
-  const hasEv = p && S.data.events.some(e => e.person === name && e.type !== 'restock');
+  const hasEv = p && S.data.events.some(e => e.person === name);
   const body = `
     <div class="field"><label>名</label><input class="inp" id="eName" value="${esc(p?p.name:'')}" placeholder="例如：陳太"></div>
     <div class="field"><label>備註</label><input class="inp" id="eRemark" value="${esc(p?p.remark:'')}" placeholder="例如：星期六/日放假"></div>
@@ -1069,44 +1064,14 @@ async function saveEvent(){
   if (await commit([{ op:'insert', table:'events', rows }], st.type==='sale' ? '已記低賣出' : '已記低送出')) doneSheet();
 }
 
-/* 入貨：記低幾時、向邊個、每款入咗幾多 */
-function openRestock(code){
-  const C = compute();
-  const sup = [...new Set(S.data.events.filter(e => e.type === 'restock' && e.person).map(e => e.person))];
-  const body = `
-    <div class="field"><label>向邊個入貨</label><input class="inp" id="rsWho" list="supList" placeholder="例如：公司、市場部、張經理"><datalist id="supList">${sup.map(s=>`<option value="${esc(s)}">`).join('')}</datalist></div>
-    <div class="field"><label>日期</label><input class="inp" type="date" id="rsDate" value="${today()}"></div>
-    <div class="sub">入咗幾多件（總數會自動加上去）</div>
-    ${C.products.map(pr => { const p = C.P[pr.code]; return `<div class="qrow"><div class="lbl"><div class="t"><span class="fcode">${esc(pr.code)}</span>${esc(pr.name)}</div><div class="s">而家總數 ${p.total} · 可再分 ${p.avail}</div></div>${stepper(pr.code, 0)}</div>`; }).join('')}
-    <div class="field" style="margin-top:12px"><label>備註（可以留空）</label><input class="inp" id="rsRemark" placeholder="例如：第二批，放咗喺二號倉"></div>`;
-  openSheet('記入貨', body, `<button class="btn ghost" data-close="1">取消</button><button class="btn primary grow" data-act="restock-save">儲存</button>`);
-  sheetState = { kind:'restock' };
-  const f = code && $(`#layer [data-step="${CSS.escape(code)}"] input`);
-  if (f) setTimeout(() => { f.focus(); f.select(); }, 50);
-}
-async function saveRestock(){
-  const v = readSteps($('#layer'));
-  const person = $('#rsWho').value.trim(), date = $('#rsDate').value, remark = $('#rsRemark').value.trim();
-  if (!Object.keys(v).length) return toast('未揀任何數量', true);
-  if (!person && !await askConfirm('未寫向邊個入貨', '冇寫嘅話，之後對數唔知呢批貨係邊度嚟。', '照樣儲存', '返去寫')) return;
-  const batch = uid(), now = new Date().toISOString();
-  const rows = Object.entries(v).map(([code, qty]) => ({ id:uid(), batch, year:S.year, type:'restock', person, code, qty, date, remark, createdAt:now }));
-  const total = rows.reduce((s,r)=>s+r.qty,0);
-  if (await commit([{ op:'insert', table:'events', rows }], `已記低入貨 ${total} 件`, [
-    ['復原', () => commit([{ op:'delete', table:'events', where:{ year:S.year, batch } }], '已復原')]
-  ])) doneSheet();
-}
-
 /* 產品 */
 function openProduct(code){
   const p = code ? S.data.products.find(x => x.code === code) : null;
-  const rs = code ? (compute().P[code] || {}).restock || 0 : 0;
   const used = p && (S.data.orders.some(o=>o.code===code) || S.data.events.some(e=>e.code===code));
   openSheet(p ? '修改產品' : '加產品', `
     <div class="field"><label>編號</label><input class="inp" id="prCode" value="${esc(p?p.code:'')}" placeholder="例如 C08a" ${p?'disabled':''}></div>
     <div class="field"><label>名稱</label><input class="inp" id="prName" value="${esc(p?p.name:'')}" placeholder="例如 大福字掛曆"></div>
-    <div class="field"><label>${rs ? '原本數量（未計入貨）' : '總數（手上總共幾多件）'}</label><input class="inp" id="prTotal" inputmode="numeric" value="${esc(p?p.total:'')}">
-      <div class="mini" style="margin-top:4px">${rs ? `另外入咗貨 ${rs} 件，總數 = 呢個數 ＋ ${rs}。` : ''}之後再入貨，用「記入貨」記低（會記埋日期同向邊個入），唔使改呢度。</div></div>
+    <div class="field"><label>總數（手上總共幾多件）</label><input class="inp" id="prTotal" inputmode="numeric" value="${esc(p?p.total:'')}"></div>
     ${p ? `<button class="btn danger sm" data-act="prod-del" ${used?'disabled':''}>刪除產品</button>${used?'<div class="mini" style="margin-top:6px">有人訂咗或者有記錄，唔可以刪除。</div>':''}` : ''}`,
     `<button class="btn ghost" data-close="1">取消</button><button class="btn primary grow" data-act="prod-save">儲存</button>`);
   sheetState = { kind:'product', code };
@@ -1131,8 +1096,7 @@ function openRecord(batchId, focusRemark){
   const C = compute();
   const body = `
     <div class="field"><span class="tag ${typeClass(b)}" style="font-size:13px;font-weight:700;border-radius:8px;padding:3px 9px">${typeLabel(b)}</span></div>
-    ${b.type==='restock' ? `<div class="field"><label>向邊個入貨</label><input class="inp" id="rWho" value="${esc(b.person)}"></div>`
-      : b.type==='pickup' ? `<div class="field"><label>客人</label><div style="font-weight:700;font-size:17px">${esc(b.person)}</div><input type="hidden" id="rWho" value="${esc(b.person)}"></div>`
+    ${b.type==='pickup' ? `<div class="field"><label>客人</label><div style="font-weight:700;font-size:17px">${esc(b.person)}</div><input type="hidden" id="rWho" value="${esc(b.person)}"></div>`
       : `<div class="field"><label>${b.type==='sale' ? '賣咗畀邊個' : '送咗畀邊個'}</label><input class="inp" id="rWho" value="${esc(b.person)}"></div>`}
     <div class="field"><label>日期</label><input class="inp" type="date" id="rDate" value="${esc(b.date)}"></div>
     <div class="field"><label>備註</label><textarea class="inp" id="rRemark" placeholder="例如：佢老公代攞；仲欠一本日記簿">${esc(b.remark)}</textarea></div>
@@ -1165,19 +1129,16 @@ function openProductView(code){
     if (o > k) pend.push(`<button class="row" data-act="person-view" data-name="${esc(x.name)}"><div class="rmain"><div class="rname">${esc(x.name)}</div><div class="rsub">訂 ${o}${k?` · 已攞 ${k}`:''}${x.remark ? ` <span class="note-t">📝 ${esc(x.remark)}</span>` : ''}</div></div><span class="badge ${k?'part':'none'}">欠 ${o-k}</span><span class="chev">›</span></button>`);
     else if (k) done.push(`<button class="row" data-act="person-view" data-name="${esc(x.name)}"><div class="rmain"><div class="rname">${esc(x.name)}</div></div><span class="ok-t">×${k}</span><span class="chev">›</span></button>`);
   });
-  const others = S.data.events.filter(e => e.code === code && (e.type === 'gift' || e.type === 'sale'));
-  const ins = S.data.events.filter(e => e.code === code && e.type === 'restock').sort((a,b) => (b.date||'').localeCompare(a.date||''));
+  const others = S.data.events.filter(e => e.code === code && e.type !== 'pickup');
   const body = `
     <div class="kv">
       <div><b>${p.total}</b><span>總數</span></div><div><b>${p.ordered}</b><span>已訂</span></div><div><b>${p.picked}</b><span>已攞</span></div>
       <div><b class="${p.pending?'owe-t':''}">${p.pending}</b><span>未攞</span></div><div><b>${p.gift + p.sale}</b><span>送出／賣出</span></div><div><b class="${p.avail<0?'owe-t':''}">${p.avail}</b><span>可再分</span></div>
     </div>
-    <div class="mini" style="margin:-2px 2px 4px">總數 ${p.total}${p.restock ? ` ＝ 原本 ${p.base} ＋ 入貨 ${p.restock}` : ''}</div>
     <h2>未攞（${pend.length} 位）</h2>${pend.length ? `<div class="card rows">${pend.join('')}</div>` : '<div class="mini">冇人欠</div>'}
     ${done.length ? `<h2>已攞（${done.length} 位）</h2><div class="card rows">${done.join('')}</div>` : ''}
-    ${others.length ? `<h2>送出／賣出</h2><div class="card rows">${others.map(e => `<button class="row" data-act="rec-edit" data-batch="${esc(e.batch||e.id)}"><div class="rmain"><div class="rname">${esc(e.person||'冇寫名')}</div><div class="rsub">${TYPE[e.type]}${e.date?` · ${fmtDate(e.date)}`:''}${e.remark?` <span class="note-t">📝 ${esc(e.remark)}</span>`:''}</div></div><span>×${num(e.qty)}</span><span class="chev">›</span></button>`).join('')}</div>` : ''}
-    <h2>入貨記錄</h2>${ins.length ? `<div class="card rows">${ins.map(e => `<button class="row" data-act="rec-edit" data-batch="${esc(e.batch||e.id)}"><div class="rmain"><div class="rname">${e.date ? fmtDate(e.date) : '冇日期'} · 向 ${esc(e.person||'（冇寫）')}</div>${e.remark?`<div class="rsub"><span class="note-t">📝 ${esc(e.remark)}</span></div>`:''}</div><span>+${num(e.qty)}</span><span class="chev">›</span></button>`).join('')}</div>` : '<div class="mini">仲未有入貨記錄</div>'}`;
-  openSheet(`${p.name}`, body, S.ro ? `<button class="btn primary grow" data-close="1">關閉</button>` : `<button class="btn sm" data-act="prod-edit" data-code="${esc(code)}">改名／數量</button><button class="btn sm grow" data-act="restock" data-code="${esc(code)}">＋ 記入貨</button><button class="btn primary sm grow" data-close="1">關閉</button>`);
+    ${others.length ? `<h2>送出／賣出</h2><div class="card rows">${others.map(e => `<button class="row" data-act="rec-edit" data-batch="${esc(e.batch||e.id)}"><div class="rmain"><div class="rname">${esc(e.person||'冇寫名')}</div><div class="rsub">${TYPE[e.type]}${e.date?` · ${fmtDate(e.date)}`:''}${e.remark?` <span class="note-t">📝 ${esc(e.remark)}</span>`:''}</div></div><span>×${num(e.qty)}</span><span class="chev">›</span></button>`).join('')}</div>` : ''}`;
+  openSheet(`${p.name}`, body, `<button class="btn grow" data-act="prod-edit" data-code="${esc(code)}">改名／總數</button><button class="btn primary grow" data-close="1">關閉</button>`);
 }
 
 /* 客人詳情：未攞、已攞記錄、備註 */
@@ -1185,7 +1146,7 @@ function openPersonView(name){
   const C = compute(), p = C.persons.find(x => x.name === name); if (!p) return closeSheet();
   const nm = c => esc((C.P[c]||{}).name || c);
   const owe = p.codes.filter(c => (p.ord[c]||0) > (p.pick[c]||0));
-  const recs = batches().filter(b => b.person === p.name && b.type !== 'restock');
+  const recs = batches().filter(b => b.person === p.name);
   const body = `
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px"><span class="badge ${p.st}">${STATUS[p.st]}${p.pend?` · 欠 ${p.pend} 件`:''}</span>${p.last ? `<span class="mini">最後領取 ${fmtDate(p.last)}</span>` : ''}</div>
     <div class="field"><label>📝 備註（唔使攞貨都寫得，例如貨放咗喺邊、佢幾時嚟）</label>
@@ -1228,16 +1189,16 @@ function openNewYear(){
   openSheet('開新一年', `
     <div class="field"><label>新年份</label><input class="inp" id="nyYear" inputmode="numeric" value="${next}"></div>
     <label class="qrow" style="cursor:pointer"><div class="lbl"><div class="t">抄埋每位客人嘅訂單數</div><div class="s">好似你以前喺 Excel 由上年抄落嚟咁</div></div><input type="checkbox" id="nyOrders" checked style="width:22px;height:22px"></label>
-    <div class="note">會由 ${esc(S.year)} 年複製產品（連總數）同客人名單。領取、賣出、送出、入貨記錄唔會抄（總數會連埋今年入貨計）。複製完記得改產品名同總數。</div>`,
+    <div class="note">會由 ${esc(S.year)} 年複製產品（連總數）同客人名單。領取、賣出、送出記錄唔會抄。複製完記得改產品名同總數。</div>`,
     `<button class="btn ghost" data-close="1">取消</button><button class="btn primary grow" data-act="year-save">建立</button>`);
 }
 async function saveNewYear(){
   const ny = $('#nyYear').value.trim(), withOrders = $('#nyOrders').checked;
   if (!/^\d{4}$/.test(ny)) return toast('年份格式唔啱', true);
   if (S.data.years.includes(ny)) return toast('呢年已經有資料', true);
-  const d = S.data, CP = compute().P;
+  const d = S.data;
   const ops = [
-    { op:'insert', table:'products', rows: d.products.map(p => { const c = CP[p.code]; return { ...p, year:ny, total: c ? c.total : p.total }; }) },
+    { op:'insert', table:'products', rows: d.products.map(p => ({ ...p, year:ny })) },
     { op:'insert', table:'people', rows: d.people.map(p => ({ ...p, year:ny })) }
   ];
   if (withOrders && d.orders.length) ops.push({ op:'insert', table:'orders', rows: d.orders.map(o => ({ ...o, year:ny })) });
@@ -1310,7 +1271,7 @@ document.addEventListener('click', async ev => {
   const a = t.dataset.act, D = { ...t.dataset };
   if (a === 'unlock'){ S.unlock.add(S.year); render(); toast(`${S.year} 年而家可以改`); return; }
   if (a === 'lock'){ S.unlock.delete(S.year); render(); return; }
-  const WRITE = ['pick-all','pickup','person-edit','person-new','event','restock','restock-save','rec-edit','prod-edit','prod-new','note-save','pickup-save','person-save','event-save','prod-save','ev-del','person-del','prod-del'];
+  const WRITE = ['pick-all','pickup','person-edit','person-new','event','rec-edit','prod-edit','prod-new','note-save','pickup-save','person-save','event-save','prod-save','ev-del','person-del','prod-del'];
   if (S.ro && WRITE.includes(a)) return toast(`${S.year} 年嘅舊記錄只可以睇。要改嘅話，撳頂部「我要改 ${S.year} 年嘅記錄」`, true);
   if (a === 'back'){ if (S.stack.length && await canLeave()){ S.cur = S.stack.pop(); sheetState = null; S.cur(); } return; }
   if (a === 'fill-rem'){
@@ -1320,7 +1281,7 @@ document.addEventListener('click', async ev => {
   const OPEN = {
     'person-view': () => openPersonView(D.name), 'prod-view': () => openProductView(D.code), 'stat': () => openStat(D.k),
     'rec-edit': () => openRecord(D.batch), 'pickup': () => openPickup(D.name), 'person-edit': () => openPerson(D.name),
-    'prod-edit': () => openProduct(D.code), 'event': () => openEvent(D.type), 'restock': () => openRestock(D.code)
+    'prod-edit': () => openProduct(D.code), 'event': () => openEvent(D.type)
   };
   if (OPEN[a]){
     if (t.closest('#layer') && !await flushNote()) return;
@@ -1355,7 +1316,6 @@ document.addEventListener('click', async ev => {
   }
   else if (a==='event') openEvent(t.dataset.type);
   else if (a==='event-save') saveEvent();
-  else if (a==='restock-save') saveRestock();
   else if (a==='ev-del'){
     const b = batches().find(x => x.batch === t.dataset.batch); if (!b) return;
     const C = compute();
